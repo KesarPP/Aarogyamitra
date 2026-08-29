@@ -9,6 +9,8 @@ import '../services/history_service.dart';
 import '../services/knowledge_service.dart';
 import '../services/csv_loader_service.dart';
 import 'symptom_result_screen.dart';
+
+
 import 'package:intl/intl.dart';
 
 enum ConsultationStep {
@@ -33,6 +35,8 @@ class ConsultationVoiceScreen extends StatefulWidget {
   final KnowledgeService knowledgeService;
   final CsvLoaderService csvService;
 
+
+
   const ConsultationVoiceScreen({
     super.key,
     required this.initialLanguage,
@@ -45,6 +49,7 @@ class ConsultationVoiceScreen extends StatefulWidget {
     required this.knowledgeService,
     required this.csvService,
   });
+
 
   @override
   State<ConsultationVoiceScreen> createState() => _ConsultationVoiceScreenState();
@@ -64,7 +69,7 @@ class _ConsultationVoiceScreenState extends State<ConsultationVoiceScreen> {
   String _userName = "";
   String _userAge = "";
   String _userSymptoms = "";
-  String _detectedSpeciality = "General Physician";
+  String _detectedSpeciality = "Family Physician";
   bool _isLocal = true;
 
   @override
@@ -136,12 +141,13 @@ class _ConsultationVoiceScreenState extends State<ConsultationVoiceScreen> {
     
     _detectedSpeciality = widget.csvService.analyzeSymptoms(_userSymptoms);
     final matchedDoctor = await widget.knowledgeService.findDoctorBySpeciality(_detectedSpeciality);
-    var location = await widget.facilityService.getCurrentLocation();
     
-    Map<String, dynamic>? hospitalData;
-    if (location != null) {
-      hospitalData = widget.facilityService.findNearestFacility(location);
-    }
+    final position = await widget.facilityService.getCurrentLocation();
+    final hospitalData = position != null 
+        ? widget.facilityService.findNearestFacility(position, specialty: _detectedSpeciality) 
+        : null;
+
+
 
     String hospText = "";
     if (hospitalData != null) {
@@ -164,12 +170,16 @@ class _ConsultationVoiceScreenState extends State<ConsultationVoiceScreen> {
     await widget.ttsService.speak(fullResponse, _activeLanguage);
     
     // Save to history
+    final hospName = hospitalData != null ? hospitalData['facility'].getName(_activeLanguage) : "Nearby Medical Center";
+    final doctorName = matchedDoctor?.name ?? 'Dr. Rahul';
+    final speciality = matchedDoctor?.speciality ?? _detectedSpeciality;
+
     await _historyService.saveSummary(
       name: _userName,
       age: _userAge,
       symptoms: _userSymptoms,
       scheme: "General Healthcare",
-      facility: "Assigned: ${matchedDoctor?.name ?? 'Dr. Rahul'} (${matchedDoctor?.speciality ?? 'General Surgeon'})", 
+      facility: "$hospName | Assigned: $doctorName ($speciality)", 
       date: DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now()),
     );
 
@@ -245,7 +255,7 @@ class _ConsultationVoiceScreenState extends State<ConsultationVoiceScreen> {
         _handleStep(ConsultationStep.confirmName);
         break;
       case ConsultationStep.confirmName:
-        _isNo(input) ? _handleStep(ConsultationStep.intro) : _handleStep(ConsultationStep.askAge);
+        widget.intentService.isNo(input) ? _handleStep(ConsultationStep.intro) : _handleStep(ConsultationStep.askAge);
         break;
       case ConsultationStep.askAge:
         _userAge = input;
@@ -256,27 +266,16 @@ class _ConsultationVoiceScreenState extends State<ConsultationVoiceScreen> {
         _handleStep(ConsultationStep.confirmSymptoms);
         break;
       case ConsultationStep.confirmSymptoms:
-        _isNo(input) ? _handleStep(ConsultationStep.askProblem) : _handleStep(ConsultationStep.askResidency);
+        widget.intentService.isNo(input) ? _handleStep(ConsultationStep.askProblem) : _handleStep(ConsultationStep.askResidency);
         break;
       case ConsultationStep.askResidency:
-        _isLocal = _isYes(input);
+        _isLocal = widget.intentService.isYes(input);
         _handleStep(ConsultationStep.finalSummary);
         break;
       default: break;
     }
   }
 
-  bool _isYes(String text) {
-     String lower = text.toLowerCase();
-     return lower.contains("हाँ") || lower.contains("हो") || lower.contains("yes") || 
-            lower.contains("haan") || lower.contains("ha") || lower.contains("ok");
-  }
-
-  bool _isNo(String text) {
-     String lower = text.toLowerCase();
-     return lower.contains("नहीं") || lower.contains("नाही") || lower.contains("no") || 
-            lower.contains("na") || lower.contains("galat") || lower.contains("nahi");
-  }
 
   @override
   Widget build(BuildContext context) {

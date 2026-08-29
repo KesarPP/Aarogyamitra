@@ -102,7 +102,24 @@ class HistoryScreen extends StatelessWidget {
                       children: [
                         Text(
                           log['symptoms'], 
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 14, color: Colors.grey.shade700)
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(Icons.local_hospital_outlined, size: 12, color: colorScheme.primary),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                log['facility'] ?? "General", 
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colorScheme.primary),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -121,6 +138,7 @@ class HistoryScreen extends StatelessWidget {
                           userName: log['name'],
                           userAge: log['age'],
                           userSymptoms: log['symptoms'],
+                          historyFacility: log['facility'],
                           status: "History View",
                         ),
                       ),

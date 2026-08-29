@@ -8,6 +8,13 @@ import 'services/response_service.dart';
 import 'services/tts_service.dart';
 import 'services/knowledge_service.dart';
 import 'services/csv_loader_service.dart';
+import 'services/digilocker_service.dart';
+import 'services/auth_service.dart';
+import 'screens/login_screen.dart';
+
+
+
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +28,10 @@ void main() async {
   final ttsService = TTSService();
   final knowledgeService = KnowledgeService();
   final csvService = CsvLoaderService();
+  final digilockerService = DigilockerService();
+
+
+
 
   runApp(VoiceHealthApp(
     speechService: speechService,
@@ -31,7 +42,9 @@ void main() async {
     ttsService: ttsService,
     knowledgeService: knowledgeService,
     csvService: csvService,
+    digilockerService: digilockerService,
   ));
+
 }
 
 class VoiceHealthApp extends StatefulWidget {
@@ -43,6 +56,10 @@ class VoiceHealthApp extends StatefulWidget {
   final TTSService ttsService;
   final KnowledgeService knowledgeService;
   final CsvLoaderService csvService;
+  final DigilockerService digilockerService;
+
+
+
 
   const VoiceHealthApp({
     super.key,
@@ -54,7 +71,9 @@ class VoiceHealthApp extends StatefulWidget {
     required this.ttsService,
     required this.knowledgeService,
     required this.csvService,
+    required this.digilockerService,
   });
+
 
   @override
   State<VoiceHealthApp> createState() => _VoiceHealthAppState();
@@ -62,6 +81,8 @@ class VoiceHealthApp extends StatefulWidget {
 
 class _VoiceHealthAppState extends State<VoiceHealthApp> {
   bool _isReady = false;
+  bool _isLoggedIn = false;
+  final _authService = AuthService();
   String _loadingStatus = "Starting Aarogyamitra...";
 
   @override
@@ -72,12 +93,13 @@ class _VoiceHealthAppState extends State<VoiceHealthApp> {
 
   Future<void> _initializeApp() async {
     try {
+      final loggedIn = await _authService.isLoggedIn();
+      
       setState(() => _loadingStatus = "Loading Speech Engine...");
       await widget.speechService.init();
       
       setState(() => _loadingStatus = "Loading Medical Knowledge...");
       await widget.schemeService.loadSchemes();
-      await widget.facilityService.loadFacilities();
       await widget.responseService.loadTranslations();
       await widget.ttsService.init();
 
@@ -88,10 +110,15 @@ class _VoiceHealthAppState extends State<VoiceHealthApp> {
 
       setState(() => _loadingStatus = "Finalizing Index...");
       await widget.knowledgeService.init(csvService: widget.csvService);
+      widget.facilityService.setCsvService(widget.csvService);
+
+
+
 
       await Future.delayed(const Duration(milliseconds: 200)); // Quick transition
       
       setState(() {
+        _isLoggedIn = loggedIn;
         _isReady = true;
       });
     } catch (e) {
@@ -122,17 +149,23 @@ class _VoiceHealthAppState extends State<VoiceHealthApp> {
         ),
       ),
       home: _isReady 
-        ? HomeScreen(
-            speechService: widget.speechService,
-            intentService: widget.intentService,
-            schemeService: widget.schemeService,
-            facilityService: widget.facilityService,
-            responseService: widget.responseService,
-            ttsService: widget.ttsService,
-            knowledgeService: widget.knowledgeService,
-            csvService: widget.csvService,
+        ? (_isLoggedIn 
+            ? HomeScreen(
+                speechService: widget.speechService,
+                intentService: widget.intentService,
+                schemeService: widget.schemeService,
+                facilityService: widget.facilityService,
+                responseService: widget.responseService,
+                ttsService: widget.ttsService,
+                knowledgeService: widget.knowledgeService,
+                csvService: widget.csvService,
+                digilockerService: widget.digilockerService,
+                onLogout: () => setState(() => _isLoggedIn = false),
+              )
+            : LoginScreen(onLoginSuccess: () => setState(() => _isLoggedIn = true))
           )
         : _buildSplash(),
+
     );
   }
 

@@ -5,7 +5,6 @@ import '../services/scheme_service.dart';
 import '../services/facility_service.dart';
 import '../services/response_service.dart';
 import '../services/tts_service.dart';
-import '../services/history_service.dart';
 import '../services/knowledge_service.dart';
 import '../services/csv_loader_service.dart';
 import '../models/scheme_rule.dart';
@@ -20,6 +19,8 @@ enum SchemeStep {
   askProblem,
   confirmSymptoms,
   confirmDisclaimer,
+  askCurrentHospital,
+  askAadhar,
   askBPL,
   askAyushman,
   askWhiteRation,
@@ -63,12 +64,13 @@ class _SchemeVoiceScreenState extends State<SchemeVoiceScreen> {
   bool _isListening = false;
   bool _isDisposed = false;
 
-  final HistoryService _historyService = HistoryService();
 
   // Stored Data
   String _userName = "";
   String _userAge = "";
   String _userSymptoms = "";
+  String _currentHospital = "";
+  bool _hasAadhar = false;
   bool _hasBPL = false;
   bool _hasAyushman = false;
   bool _hasWhiteRation = false;
@@ -126,6 +128,12 @@ class _SchemeVoiceScreenState extends State<SchemeVoiceScreen> {
       case SchemeStep.confirmDisclaimer:
         question = widget.responseService.getTranslation(_activeLanguage, "disclaimer", placeholders);
         break;
+      case SchemeStep.askCurrentHospital:
+        question = widget.responseService.getTranslation(_activeLanguage, "ask_current_hospital", placeholders);
+        break;
+      case SchemeStep.askAadhar:
+        question = widget.responseService.getTranslation(_activeLanguage, "ask_aadhar", placeholders);
+        break;
       case SchemeStep.askBPL:
         question = widget.responseService.getTranslation(_activeLanguage, "ask_bpl");
         break;
@@ -154,6 +162,8 @@ class _SchemeVoiceScreenState extends State<SchemeVoiceScreen> {
   Future<void> _speakFinalSummaryAndNavigate() async {
     if (_isDisposed) return;
     
+    print("SchemeVoiceScreen: Final matching for - Symptoms: $_userSymptoms, BPL: $_hasBPL, Ayushman: $_hasAyushman, WhiteRation: $_hasWhiteRation");
+
     final matchingRules = widget.csvService.getMatchingSchemes(
       symptoms: _userSymptoms,
       hasBpl: _hasBPL,
@@ -165,8 +175,17 @@ class _SchemeVoiceScreenState extends State<SchemeVoiceScreen> {
     _matchedScheme = matchingRules.isNotEmpty ? matchingRules.first : null;
     String schemeName = _matchedScheme?.scheme ?? "General Healthcare";
 
+    String key = "eligible_for_general";
+    if (_hasAyushman && (_matchedScheme?.hasAyushmanCard ?? false)) {
+      key = "eligible_for_ayushman";
+    } else if (_hasBPL && (_matchedScheme?.hasBplCard ?? false)) {
+      key = "eligible_for_bpl";
+    } else if (_hasWhiteRation && (_matchedScheme?.hasWhiteRationCard ?? false)) {
+      key = "eligible_for_white_ration";
+    }
+
     String eligibleText = widget.responseService.getTranslation(
-      _activeLanguage, "eligible_for", {"name": _userName, "scheme": schemeName}
+      _activeLanguage, key, {"name": _userName, "scheme": schemeName}
     );
 
     String benefitText = (_matchedScheme != null) ? "\n\nBenefits: ${_matchedScheme!.benefit}" : "";
@@ -176,21 +195,13 @@ class _SchemeVoiceScreenState extends State<SchemeVoiceScreen> {
     setState(() => _status = fullResponse);
     await widget.ttsService.speak(fullResponse, _activeLanguage);
     
-    // Save to history
-    await _historyService.saveSummary(
-      name: _userName,
-      age: _userAge,
-      symptoms: _userSymptoms,
-      scheme: _matchedScheme?.scheme ?? "General Healthcare",
-      facility: "Government Health Center", 
-      date: DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now()),
-    );
 
     if (mounted && !_isDisposed) {
        var location = await widget.facilityService.getCurrentLocation();
        Map<String, dynamic>? hospitalData;
        if (location != null) {
-         hospitalData = widget.facilityService.findNearestFacility(location);
+         String specialty = widget.csvService.analyzeSymptoms(_userSymptoms);
+         hospitalData = widget.facilityService.findNearestFacility(location, specialty: specialty);
        }
 
        Navigator.pushReplacement(
@@ -201,6 +212,11 @@ class _SchemeVoiceScreenState extends State<SchemeVoiceScreen> {
              userName: _userName,
              userAge: _userAge,
              userSymptoms: _userSymptoms,
+             treatmentHospital: _currentHospital,
+             hasAadhar: _hasAadhar,
+             hasBpl: _hasBPL,
+             hasAyushman: _hasAyushman,
+             hasWhiteRation: _hasWhiteRation,
              matchedScheme: _matchedScheme,
              facility: hospitalData?['facility'],
              distance: hospitalData != null ? double.tryParse(hospitalData['distance'].toString()) : null,
@@ -240,71 +256,114 @@ class _SchemeVoiceScreenState extends State<SchemeVoiceScreen> {
       _transcript = result;
     });
 
-    _processInput(result);
+    await _processInput(result);
   }
 
-  void _processInput(String input) {
+  Future<void> _processInput(String input) async {
     if (_isDisposed) return;
+    print("SCHEME FLOW: Processing input: '$input' for step: $_currentStep");
+    bool isYes = widget.intentService.isYes(input);
+    bool isNo = widget.intentService.isNo(input);
+    print("SCHEME FLOW: Intent Match - isYes: $isYes, isNo: $isNo");
+    
     String lower = input.toLowerCase().trim();
-    if (lower.isEmpty) { _handleStep(_currentStep); return; }
+    if (lower.isEmpty) { await _handleStep(_currentStep); return; }
 
     switch (_currentStep) {
       case SchemeStep.welcome:
         _activeLanguage = (lower.contains("marathi") || lower.contains("मराठी") || lower.contains("mr")) ? 'mr' : 'hi';
-        _handleStep(SchemeStep.intro);
+        await _handleStep(SchemeStep.intro);
         break;
       case SchemeStep.intro:
         _userName = input;
-        _handleStep(SchemeStep.confirmName);
+        await _handleStep(SchemeStep.confirmName);
         break;
       case SchemeStep.confirmName:
-        _isNo(input) ? _handleStep(SchemeStep.intro) : _handleStep(SchemeStep.askAge);
+        isNo ? await _handleStep(SchemeStep.intro) : await _handleStep(SchemeStep.askAge);
         break;
       case SchemeStep.askAge:
         _userAge = input;
-        _handleStep(SchemeStep.askProblem);
+        await _handleStep(SchemeStep.askProblem);
         break;
       case SchemeStep.askProblem:
         _userSymptoms = input;
-        _handleStep(SchemeStep.confirmSymptoms);
+        await _handleStep(SchemeStep.confirmSymptoms);
         break;
       case SchemeStep.confirmSymptoms:
-        _isNo(input) ? _handleStep(SchemeStep.askProblem) : _handleStep(SchemeStep.confirmDisclaimer);
+        isNo ? await _handleStep(SchemeStep.askProblem) : await _handleStep(SchemeStep.confirmDisclaimer);
         break;
       case SchemeStep.confirmDisclaimer:
-        _handleStep(SchemeStep.askBPL);
+        await _handleStep(SchemeStep.askCurrentHospital);
+        break;
+      case SchemeStep.askCurrentHospital:
+        _currentHospital = input;
+        await _handleStep(SchemeStep.askAadhar);
+        break;
+      case SchemeStep.askAadhar:
+        if (isYes) {
+          _hasAadhar = true;
+          await _handleStep(SchemeStep.askBPL);
+        } else if (isNo) {
+          _hasAadhar = false;
+          await _handleStep(SchemeStep.askBPL);
+        } else {
+          // Ambiguous input, ask again with a hint
+          String hint = _activeLanguage == 'hi' ? "कृपया 'हाँ' या 'नहीं' में उत्तर दें।" : "कृपया 'हो' किंवा 'नाही' असे उत्तर द्या.";
+          setState(() => _status = hint);
+          await widget.ttsService.speak(hint, _activeLanguage);
+          _listen(); 
+        }
         break;
       case SchemeStep.askBPL:
-        _hasBPL = _isYes(input);
-        _handleStep(SchemeStep.askAyushman);
+        if (isYes) {
+          _hasBPL = true;
+          await _handleStep(SchemeStep.askAyushman);
+        } else if (isNo) {
+          _hasBPL = false;
+          await _handleStep(SchemeStep.askAyushman);
+        } else {
+          String hint = _activeLanguage == 'hi' ? "कृपया 'हाँ' या 'नहीं' में उत्तर दें।" : "कृपया 'हो' किंवा 'नाही' असे उत्तर द्या.";
+          setState(() => _status = hint);
+          await widget.ttsService.speak(hint, _activeLanguage);
+          _listen();
+        }
         break;
       case SchemeStep.askAyushman:
-        _hasAyushman = _isYes(input);
-        _handleStep(SchemeStep.askWhiteRation);
+        if (isYes) {
+          _hasAyushman = true;
+          await _handleStep(SchemeStep.askWhiteRation);
+        } else if (isNo) {
+          _hasAyushman = false;
+          await _handleStep(SchemeStep.askWhiteRation);
+        } else {
+          String hint = _activeLanguage == 'hi' ? "कृपया 'हाँ' या 'नहीं' में उत्तर दें।" : "कृपया 'हो' किंवा 'नाही' असे उत्तर द्या.";
+          setState(() => _status = hint);
+          await widget.ttsService.speak(hint, _activeLanguage);
+          _listen();
+        }
         break;
       case SchemeStep.askWhiteRation:
-        _hasWhiteRation = _isYes(input);
-        _handleStep(SchemeStep.askResidency);
+        if (isYes) {
+          _hasWhiteRation = true;
+          await _handleStep(SchemeStep.askResidency);
+        } else if (isNo) {
+          _hasWhiteRation = false;
+          await _handleStep(SchemeStep.askResidency);
+        } else {
+          String hint = _activeLanguage == 'hi' ? "कृपया 'हाँ' या 'नहीं' में उत्तर दें।" : "कृपया 'हो' किंवा 'नाही' असे उत्तर द्या.";
+          setState(() => _status = hint);
+          await widget.ttsService.speak(hint, _activeLanguage);
+          _listen();
+        }
         break;
       case SchemeStep.askResidency:
-        _isLocal = _isYes(input);
-        _handleStep(SchemeStep.finalSummary);
+        _isLocal = !lower.contains("outside") && !lower.contains("other") && !lower.contains("बाहेर");
+        await _handleStep(SchemeStep.finalSummary);
         break;
       default: break;
     }
   }
 
-  bool _isYes(String text) {
-     String lower = text.toLowerCase();
-     return lower.contains("हाँ") || lower.contains("हो") || lower.contains("yes") || 
-            lower.contains("haan") || lower.contains("ha") || lower.contains("ok");
-  }
-
-  bool _isNo(String text) {
-     String lower = text.toLowerCase();
-     return lower.contains("नहीं") || lower.contains("नाही") || lower.contains("no") || 
-            lower.contains("na") || lower.contains("galat") || lower.contains("nahi");
-  }
 
   @override
   Widget build(BuildContext context) {

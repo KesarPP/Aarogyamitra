@@ -10,6 +10,7 @@ class SymptomResultScreen extends StatelessWidget {
   final Facility? facility;
   final double? distance;
   final Doctor? matchedDoctor;
+  final String? historyFacility;
   final String status;
 
   const SymptomResultScreen({
@@ -21,6 +22,7 @@ class SymptomResultScreen extends StatelessWidget {
     this.facility,
     this.distance,
     this.matchedDoctor,
+    this.historyFacility,
     required this.status,
   });
 
@@ -73,6 +75,7 @@ class SymptomResultScreen extends StatelessWidget {
             language == 'hi' ? "स्वास्थ्य सारांश" : "आरोग्य सारांश",
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F5238)),
           ),
+
           const SizedBox(height: 24),
           _buildRow("PATIENT NAME", userName),
           const SizedBox(height: 16),
@@ -87,15 +90,19 @@ class SymptomResultScreen extends StatelessWidget {
             const SizedBox(height: 16),
           ],
           
-          _buildRow("NEARBY HOSPITAL", facility?.getName(language) ?? "Government Health Center"),
-          if (distance != null)
-             Padding(
-               padding: const EdgeInsets.only(top: 4),
-               child: Text(
-                 "${distance!.toStringAsFixed(1)} km away • Verified",
-                 style: const TextStyle(fontSize: 12, color: Color(0xFF8E4E14), fontWeight: FontWeight.bold),
+          if (historyFacility != null) ...[
+            _buildRow("ASSIGNED MEDICAL CENTER", historyFacility!),
+          ] else ...[
+            _buildRow("NEARBY HOSPITAL", facility?.getName(language) ?? "Government Health Center"),
+            if (distance != null)
+               Padding(
+                 padding: const EdgeInsets.only(top: 4),
+                 child: Text(
+                   "${distance!.toStringAsFixed(1)} km away • Verified",
+                   style: const TextStyle(fontSize: 12, color: Color(0xFF8E4E14), fontWeight: FontWeight.bold),
+                 ),
                ),
-             ),
+          ],
         ],
       ),
     );

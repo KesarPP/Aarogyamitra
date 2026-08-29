@@ -22,6 +22,10 @@ dependencies:
   csv: ^6.0.0
   sqflite: ^2.3.3+3
   path: ^1.9.0
+  http: ^1.2.1
+  webview_flutter: ^4.7.0
+  sandbox_digilocker_sdk: ^1.0.0
+
 
 dev_dependencies:
   flutter_test:

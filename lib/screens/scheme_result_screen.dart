@@ -7,6 +7,11 @@ class SchemeResultScreen extends StatelessWidget {
   final String? userName;
   final String? userAge;
   final String? userSymptoms;
+  final String? treatmentHospital;
+  final bool? hasAadhar;
+  final bool? hasBpl;
+  final bool? hasAyushman;
+  final bool? hasWhiteRation;
   final SchemeRule? matchedScheme;
   final Facility? facility;
   final double? distance;
@@ -18,6 +23,11 @@ class SchemeResultScreen extends StatelessWidget {
     this.userName,
     this.userAge,
     this.userSymptoms,
+    this.treatmentHospital,
+    this.hasAadhar,
+    this.hasBpl,
+    this.hasAyushman,
+    this.hasWhiteRation,
     this.matchedScheme,
     this.facility,
     this.distance,
@@ -78,8 +88,22 @@ class SchemeResultScreen extends StatelessWidget {
           const SizedBox(height: 16),
           _buildRow("AGE", "${userAge ?? '0'} Years"),
           const SizedBox(height: 16),
-          _buildRow("PROBLEM", userSymptoms ?? "General"),
+          _buildRow("SYMPTOMS", userSymptoms ?? "General"),
+          const SizedBox(height: 16),
+          _buildRow("CURRENT HOSPITAL", treatmentHospital ?? "None"),
           
+          const Divider(height: 32, thickness: 1, color: Color(0xFFEEEEEE)),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _buildCompactBadge("AADHAR", hasAadhar ?? false),
+              _buildCompactBadge("BPL", hasBpl ?? false),
+              _buildCompactBadge("AYUSHMAN", hasAyushman ?? false),
+              _buildCompactBadge("WHITE RATION", hasWhiteRation ?? false),
+            ],
+          ),
+
           const Divider(height: 32, thickness: 1, color: Color(0xFFEEEEEE)),
           
           if (matchedScheme != null) ...[
@@ -90,16 +114,6 @@ class SchemeResultScreen extends StatelessWidget {
              _buildRow("REQUIRED DOCUMENTS", matchedScheme!.documents),
              const SizedBox(height: 16),
           ],
-          
-          _buildRow("NEARBY HOSPITAL", facility?.getName(language) ?? "Government Health Center"),
-          if (distance != null)
-             Padding(
-               padding: const EdgeInsets.only(top: 4),
-               child: Text(
-                 "${distance!.toStringAsFixed(1)} km away • Verified",
-                 style: const TextStyle(fontSize: 12, color: Color(0xFF8E4E14), fontWeight: FontWeight.bold),
-               ),
-             ),
         ],
       ),
     );
@@ -113,6 +127,25 @@ class SchemeResultScreen extends StatelessWidget {
         const SizedBox(height: 4),
         Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF1C1C19))),
       ],
+    );
+  }
+
+  Widget _buildCompactBadge(String label, bool active) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: active ? const Color(0xFF0F5238).withOpacity(0.1) : Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: active ? const Color(0xFF0F5238).withOpacity(0.2) : Colors.grey.shade300),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(active ? Icons.check_circle : Icons.cancel, size: 12, color: active ? const Color(0xFF0F5238) : Colors.grey),
+          const SizedBox(width: 4),
+          Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: active ? const Color(0xFF0F5238) : Colors.grey)),
+        ],
+      ),
     );
   }
 

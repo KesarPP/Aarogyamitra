@@ -10,10 +10,18 @@ import '../services/tts_service.dart';
 import '../services/history_service.dart';
 import '../services/knowledge_service.dart';
 import '../services/csv_loader_service.dart';
+import '../services/digilocker_service.dart';
+
+
+
 import 'scheme_voice_screen.dart';
 import 'consultation_voice_screen.dart';
 import 'nearby_hospitals_screen.dart';
 import 'history_screen.dart';
+import 'digilocker_documents_screen.dart';
+import 'profile_screen.dart';
+
+
 
 class HomeScreen extends StatelessWidget {
   final HealthSpeechService speechService;
@@ -24,6 +32,12 @@ class HomeScreen extends StatelessWidget {
   final TTSService ttsService;
   final KnowledgeService knowledgeService;
   final CsvLoaderService csvService;
+  final DigilockerService digilockerService;
+  final VoidCallback onLogout;
+
+
+
+
   final HistoryService historyService = HistoryService();
 
   HomeScreen({
@@ -36,7 +50,10 @@ class HomeScreen extends StatelessWidget {
     required this.ttsService,
     required this.knowledgeService,
     required this.csvService,
+    required this.digilockerService,
+    required this.onLogout,
   });
+
 
   Future<void> _makeEmergencyCall() async {
     final Uri launchUri = Uri(
@@ -45,6 +62,60 @@ class HomeScreen extends StatelessWidget {
     );
     if (await canLaunchUrl(launchUri)) {
       await launchUrl(launchUri);
+    }
+  }
+
+  Future<void> _startDigilockerFlow(BuildContext context) async {
+    // Step 1: Check if we already have cached documents
+    final hasCached = await digilockerService.hasCachedDocuments();
+    if (hasCached && context.mounted) {
+      // Go directly to documents screen — no session needed
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => DigilockerDocumentsScreen(
+            sessionId: 'cached',
+            digilockerService: digilockerService,
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Step 2: No cached docs — run full SDK flow
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Initializing DigiLocker Session...")),
+      );
+    }
+
+    final sessionId = await digilockerService.initializeSession();
+
+    if (sessionId != null) {
+      if (context.mounted) {
+        await digilockerService.launchSDK(
+          context, 
+          sessionId, 
+          (completedSessionId) {
+            // This runs when the session is completed successfully
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => DigilockerDocumentsScreen(
+                  sessionId: completedSessionId,
+                  digilockerService: digilockerService,
+                ),
+              ),
+            );
+          }
+        );
+      }
+    } else {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Failed to initialize DigiLocker. Check credentials.")),
+        );
+      }
     }
   }
 
@@ -91,8 +162,8 @@ class HomeScreen extends StatelessWidget {
       ),
       actions: [
         IconButton(
-          onPressed: () {},
-          icon: const Icon(Icons.notifications_none_rounded, color: Color(0xFF0F5238)),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => ProfileScreen(onLogout: onLogout))),
+          icon: const Icon(Icons.person_outline_rounded, color: Color(0xFF0F5238)),
         ),
         const SizedBox(width: 8),
       ],
@@ -106,7 +177,7 @@ class HomeScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            "नमस्ते, आरोग्य मित्र! 🙏",
+            "नमस्ते, मित्र! 🙏",
             style: const TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.bold,
@@ -193,8 +264,24 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(width: 16),
               Expanded(
+                child: _buildActionCard(
+                  context, 
+                  Icons.cloud_done_outlined, 
+                  "डिजी लॉकर\nDigiLocker", 
+                  const Color(0xFF0F5238),
+                  () => _startDigilockerFlow(context)
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
                 child: _buildEmergencyButton(context),
               ),
+              const SizedBox(width: 16),
+              const Expanded(child: SizedBox()), // Placeholder for balance
             ],
           ),
         ],
@@ -218,6 +305,7 @@ class HomeScreen extends StatelessWidget {
             knowledgeService: knowledgeService,
             csvService: csvService,
           ),
+
         ),
       ),
       child: Container(

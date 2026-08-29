@@ -21,13 +21,26 @@ class NearbyHospitalsScreen extends StatefulWidget {
 }
 
 class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
-  String _userCity = "";
+  String _detectedRegion = "";
   bool _isLoadingLocation = true;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = "";
+  String _selectedSpecialty = "All";
+
+  final List<String> _specialties = [
+    "All", "Dental", "Eye", "Cardiac", "Kidney", "Cancer", "ENT", "Bone", "Skin"
+  ];
 
   @override
   void initState() {
     super.initState();
     _detectLocation();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _detectLocation() async {
@@ -36,9 +49,9 @@ class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
       Position? position = await widget.facilityService.getCurrentLocation();
       if (position != null) {
         final nearest = widget.facilityService.findNearestFacility(position);
-        if (nearest != null && nearest['facility'] != null) {
+        if (nearest != null) {
            setState(() {
-            _userCity = nearest['facility'].city ?? "";
+            _detectedRegion = nearest['district'] ?? "";
             _isLoadingLocation = false;
           });
         } else {
@@ -73,7 +86,7 @@ class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
             icon: const Icon(Icons.refresh_outlined),
             onPressed: () {
                setState(() {
-                 _userCity = "";
+                 _detectedRegion = "";
                  _detectLocation();
                });
             },
@@ -81,27 +94,51 @@ class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
         ],
       ),
       body: FutureBuilder<List<Hospital>>(
-        future: _userCity.isNotEmpty 
-            ? widget.knowledgeService.searchHospitalsByCity(_userCity)
+        future: _detectedRegion.isNotEmpty 
+            ? widget.knowledgeService.searchHospitalsByDistrict(_detectedRegion)
             : widget.knowledgeService.hospitals,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting && !_isLoadingLocation) {
             return Center(child: CircularProgressIndicator(color: colorScheme.primary));
           }
           
-          final hospitals = snapshot.data ?? widget.knowledgeService.getInstantHospitals();
+          final allHospitals = snapshot.data ?? widget.knowledgeService.getInstantHospitals();
+          
+          // Apply local filtering
+          final filteredHospitals = allHospitals.where((h) {
+            final matchesSearch = h.name.toLowerCase().contains(_searchQuery.toLowerCase());
+            
+            bool matchesSpecialty = true;
+            if (_selectedSpecialty != "All") {
+              final s = _selectedSpecialty.toLowerCase();
+              matchesSpecialty = h.name.toLowerCase().contains(s) || 
+                                 h.address.toLowerCase().contains(s);
+              
+              // Special case mappings for common names
+              if (_selectedSpecialty == "Cardiac") {
+                matchesSpecialty = matchesSpecialty || h.name.toLowerCase().contains("heart");
+              } else if (_selectedSpecialty == "Bone") {
+                matchesSpecialty = matchesSpecialty || h.name.toLowerCase().contains("ortho") || h.name.toLowerCase().contains("fracture");
+              } else if (_selectedSpecialty == "Eye") {
+                matchesSpecialty = matchesSpecialty || h.name.toLowerCase().contains("vision") || h.name.toLowerCase().contains("ophthal");
+              }
+            }
+            
+            return matchesSearch && matchesSpecialty;
+          }).toList();
           
           return Column(
             children: [
-              _buildStatusHeader(context, hospitals.length),
+              _buildStatusHeader(context, filteredHospitals.length),
+              _buildSearchAndFilters(context),
               Expanded(
-                child: hospitals.isEmpty
+                child: filteredHospitals.isEmpty
                   ? _buildEmptyState(context)
                   : ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                      itemCount: hospitals.length,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                      itemCount: filteredHospitals.length,
                       itemBuilder: (context, index) {
-                        final h = hospitals[index];
+                        final h = filteredHospitals[index];
                         return _buildHospitalCard(context, h);
                       },
                     ),
@@ -110,6 +147,79 @@ class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
           );
         },
       ),
+    );
+  }
+
+  Widget _buildSearchAndFilters(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (val) => setState(() => _searchQuery = val),
+            decoration: InputDecoration(
+              hintText: widget.language == 'hi' ? "अस्पताल का नाम खोजें..." : "रुग्णालयाचे नाव शोधा...",
+              prefixIcon: Icon(Icons.search, color: colorScheme.primary),
+              suffixIcon: _searchQuery.isNotEmpty 
+                ? IconButton(
+                    icon: const Icon(Icons.clear), 
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = "");
+                    }
+                  )
+                : null,
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 0),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 40,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            itemCount: _specialties.length,
+            itemBuilder: (context, index) {
+              final spec = _specialties[index];
+              final isSelected = _selectedSpecialty == spec;
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilterChip(
+                  label: Text(
+                    spec,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isSelected ? Colors.white : colorScheme.primary,
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                  selected: isSelected,
+                  onSelected: (val) => setState(() => _selectedSpecialty = spec),
+                  backgroundColor: Colors.white,
+                  selectedColor: colorScheme.primary,
+                  checkmarkColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(
+                      color: isSelected ? colorScheme.primary : colorScheme.primary.withOpacity(0.2),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 
@@ -131,7 +241,7 @@ class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
               shape: BoxShape.circle,
             ),
             child: Icon(
-              _userCity.isNotEmpty ? Icons.gps_fixed_outlined : Icons.location_searching_outlined,
+              _detectedRegion.isNotEmpty ? Icons.gps_fixed_outlined : Icons.location_searching_outlined,
               color: colorScheme.secondary,
               size: 20,
             ),
@@ -144,13 +254,13 @@ class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
                 Text(
                   _isLoadingLocation 
                      ? (widget.language == 'hi' ? "लोकेशन ढूँढ रहे हैं..." : "स्थान शोधत आहे...")
-                     : (_userCity.isNotEmpty 
-                         ? (widget.language == 'hi' ? "$_userCity में मिले अस्पताल" : "$_userCity मध्ये आढळली रुग्णालये")
+                     : (_detectedRegion.isNotEmpty 
+                         ? (widget.language == 'hi' ? "$_detectedRegion में मिले अस्पताल" : "$_detectedRegion मध्ये आढळली रुग्णालये")
                          : (widget.language == 'hi' ? "महाराष्ट्र अस्पताल सूची" : "महाराष्ट्र रुग्णालय सूची")),
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: colorScheme.primary),
                 ),
                 Text(
-                  _userCity.isNotEmpty ? "Based on your current region" : "Showing all verified facilities",
+                  _detectedRegion.isNotEmpty ? "Based on your current region" : "Showing all verified facilities",
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                 ),
               ],
@@ -265,15 +375,15 @@ class _NearbyHospitalsScreenState extends State<NearbyHospitalsScreen> {
           const SizedBox(height: 16),
           Text(
             widget.language == 'hi' 
-              ? (_userCity.isNotEmpty ? "$_userCity में कोई अस्पताल नहीं" : "कोई डेटा नहीं मिला") 
-              : (_userCity.isNotEmpty ? "$_userCity मध्ये रुग्णालय नाही" : "डेटा सापडला नाही"),
+              ? (_detectedRegion.isNotEmpty ? "$_detectedRegion में कोई अस्पताल नहीं" : "कोई डेटा नहीं मिला") 
+              : (_detectedRegion.isNotEmpty ? "$_detectedRegion मध्ये रुग्णालय नाही" : "डेटा सापडला नाही"),
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey.shade600),
           ),
-          if (_userCity.isNotEmpty) 
+          if (_detectedRegion.isNotEmpty) 
             Padding(
               padding: const EdgeInsets.only(top: 16),
               child: TextButton(
-                onPressed: () => setState(() => _userCity = ""),
+                onPressed: () => setState(() => _detectedRegion = ""),
                 child: Text(
                   "सभी अस्पताल दिखाएं",
                   style: TextStyle(color: Theme.of(context).colorScheme.primary),

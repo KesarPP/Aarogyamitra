@@ -120,6 +120,8 @@ class HealthSpeechService {
 
     print("STT: Final ID: $finalLocaleId");
 
+    _lastRecognizedWords = ''; // Clear previous results
+    
     // Safety Delay: Give the system time to switch from TTS output to Mic input
     await Future.delayed(const Duration(milliseconds: 500));
 
