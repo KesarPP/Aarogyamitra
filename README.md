@@ -17,6 +17,7 @@
   - Nearest Hospital Information
 - **Google-Free Native Engine**: Explicitly favors non-Google system engines (like Samsung TTS) to ensure maximum privacy and reliance on local hardware.
 
+
 ---
 
 ## 🛠️ Technology Stack
